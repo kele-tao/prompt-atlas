@@ -150,6 +150,10 @@ class LintResult:
     def warnings(self) -> tuple[Issue, ...]:
         return tuple(i for i in self.issues if i.severity == "warning")
 
+    @property
+    def infos(self) -> tuple[Issue, ...]:
+        return tuple(i for i in self.issues if i.severity == "info")
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "path": self.path,

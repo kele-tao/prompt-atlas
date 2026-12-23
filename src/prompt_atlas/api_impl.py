@@ -16,6 +16,7 @@ from .model import Document, LintResult
 from .reporters import results_to_json, results_to_markdown
 from .rules import run_rules
 from .scorer import score_document
+from .version import __version__
 
 
 def lint_document(document: Document) -> LintResult:
@@ -53,17 +54,21 @@ def diff_files(old_path: pathlib.Path | str, new_path: pathlib.Path | str) -> Di
     return diff_documents(old, new, score_delta=new_result.score.total - old_result.score.total)
 
 
-def render_html(results: Iterable[LintResult], version: str = "1.0.0", title: str = "prompt-atlas report") -> str:
+def render_html(
+    results: Iterable[LintResult],
+    version: str = __version__,
+    title: str = "prompt-atlas report",
+) -> str:
     """Render the self-contained HTML report for a set of results."""
     return render_html_report(results, version, title)
 
 
-def render_markdown(results: Iterable[LintResult], version: str = "1.0.0") -> str:
+def render_markdown(results: Iterable[LintResult], version: str = __version__) -> str:
     """Render the Markdown report for a set of results."""
     return results_to_markdown(list(results), version)
 
 
-def render_json(results: Iterable[LintResult], version: str = "1.0.0") -> str:
+def render_json(results: Iterable[LintResult], version: str = __version__) -> str:
     """Render the JSON report for a set of results."""
     return results_to_json(results, version)
 

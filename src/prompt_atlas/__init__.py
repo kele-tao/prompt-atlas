@@ -22,17 +22,18 @@ from .api_impl import (
     render_json,
     render_markdown,
 )
+from .catalog import RULE_DOCS, lookup_rule, validate_catalog
 from .differ import DiffResult
 from .document import load_document
 from .model import AXES, AXIS_WEIGHTS, Document, Issue, LintResult, PromptAtlasError, ScoreResult
 from .rules import RULE_NAMES, run_rules
 from .scorer import score_document
-
-__version__ = "1.0.0"
+from .version import __version__
 
 __all__ = [
     "AXES",
     "AXIS_WEIGHTS",
+    "RULE_DOCS",
     "DiffResult",
     "Document",
     "Issue",
@@ -47,9 +48,11 @@ __all__ = [
     "lint_file",
     "lint_text",
     "load_document",
+    "lookup_rule",
     "render_html",
     "render_json",
     "render_markdown",
     "run_rules",
     "score_document",
+    "validate_catalog",
 ]

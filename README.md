@@ -2,15 +2,15 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Lint, score and diff LLM prompts like source code - one command, 20 rules, a
-deterministic 0-100 score, and a diff that tells you when a prompt edit is
-actually a behaviour change.
+Lint, score and diff LLM prompts like source code: 20 rules with an `explain`
+for each, a deterministic 0-100 score, and a diff that tells you when a prompt
+edit is actually a behaviour change.
 
 ![ci](https://github.com/kele-tao/prompt-atlas/actions/workflows/ci.yml/badge.svg)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
-![tests](https://img.shields.io/badge/tests-124%20passing-brightgreen)
-![coverage](https://img.shields.io/badge/line%20coverage-94%25-brightgreen)
+![tests](https://img.shields.io/badge/tests-148%20passing-brightgreen)
+![coverage](https://img.shields.io/badge/line%20coverage-95%25-brightgreen)
 ![deps](https://img.shields.io/badge/runtime%20deps-0-success)
 
 ![prompt-atlas lint output](docs/screenshot.png)
@@ -43,7 +43,8 @@ a score you can gate in CI, and a diff that classifies the change.
   PII and credential shapes, ALL-CAPS shouting, instruction count, missing
   constraints, missing failure modes, terminology drift, bullet walls,
   undescribed inputs and conflicting output formats. Every finding has a line
-  number, a severity and a concrete fix.
+  number, a severity and a concrete fix. `--summary` prints one row per prompt
+  instead of a card per prompt, which is what a 200-prompt directory needs.
 - **`score`** - a deterministic 0-100 score across clarity, specificity,
   structure, constraints, examples and robustness, a letter grade, and the
   three highest-impact fixes with the points each is worth.
@@ -51,8 +52,18 @@ a score you can gate in CI, and a diff that classifies the change.
   the edit as `tightening`, `loosening`, `mixed` or `neutral`, flags polarity
   flips ("do X" became "never X") as high risk, and reports the token and score
   delta.
-- **`report`** - the same data as self-contained HTML (inline CSS, inline SVG,
-  no JavaScript, no CDN), Markdown for a PR comment, or JSON for CI.
+- **`rules`** - the catalogue as a table: code, name, severity, axis and what
+  each rule catches, filterable with `--axis` and `--severity`, in text,
+  Markdown or JSON.
+- **`explain`** - one rule in full: why it exists, how to fix it, and a
+  before/after example that fires the rule and one that stays quiet. Both
+  halves of every snippet example are asserted by the test suite, so the
+  documentation cannot drift from the rule.
+- **`report`** - the same data as one self-contained HTML file (inline CSS,
+  inline SVG, no JavaScript, no CDN): a mean-score ring gauge, a score
+  distribution histogram, the most frequent rules, a score table, collapsible
+  per-prompt panels with axis bars and findings, and a rule reference. Plus
+  Markdown for a PR comment and JSON for CI.
 - **Frontmatter** - a zero-dependency YAML-lite parser for `name`, `version`,
   `model`, `vars` and `tags`, with declared-vs-used variable validation.
 - **Library API** - `from prompt_atlas import lint_file, diff_files, render_html`
@@ -84,7 +95,7 @@ parser and the HTML report are all standard library.
 
 ```console
 $ python -m prompt_atlas lint examples/support-agent-v1.md --no-color
-﻿prompt-atlas
+prompt-atlas
   support-agent  v1 | 246 tokens | 4 sections | gpt-4o
 
   Findings  (2 errors, 6 warnings, 3 infos)
@@ -142,7 +153,7 @@ prompt-atlas lint prompts/ --fail-on warning --min-score 85
 
 ```console
 $ python -m prompt_atlas score examples/before.md --no-color
-﻿prompt-atlas
+prompt-atlas
   triage-prompt  v1 | 94 tokens | 1 section
 
 
@@ -203,17 +214,79 @@ allowed is now forbidden.
 
 Real output of the command above, including two genuine polarity flips: a
 refund permission became a refund prohibition, and an "use the internal admin
-tool" instruction became "never share the admin URL".
+tool" instruction became "never share the admin URL". The card prints at most
+12 line changes and ends with a count of the rest (`--max-changes` raises it),
+so a 500-line rewrite does not bury the verdict.
 
 ### 4. HTML report
 
 ```bash
 python -m prompt_atlas report examples --out report.html
-# wrote docs/report.html (26980 bytes) from 6 prompts, mean score 81.2
+# wrote report.html (58221 bytes) from 6 prompts, mean score 81.2
 ```
 
-The report is one file: inline CSS, inline SVG sparklines, no JavaScript, no
-network requests. It renders offline and is safe to attach to a PR.
+The report is one file: inline CSS, inline SVG, no JavaScript, no network
+requests. It renders offline and is safe to attach to a PR. Top of the report
+from `report examples`:
+
+![prompt-atlas HTML report](docs/report-screenshot.png)
+
+What is in it, in order: a mean-score ring gauge with the grade; the best and
+worst prompt of the run; the clean-prompt count; a score distribution histogram;
+the most frequent rules across the corpus; the score table; a collapsible panel
+per prompt (axis bars plus that prompt's findings, worst prompt open first);
+the rule reference; and the flat findings table. The collapsible panels are
+native `<details>` elements and the score table links straight to them, so the
+whole thing works with scripting disabled - which is what makes it safe to drop
+into a pull request comment or an issue attachment.
+
+### 5. Browse and explain the rules
+
+```console
+$ python -m prompt_atlas rules --axis constraints --no-color
+prompt-atlas rules  3 rules
+
+    CODE   RULE                     SEVERITY  AXIS          CATCHES
+    PA006  contradictory-directive  error     constraints   'be concise' + 'explain in detail' in one prompt
+    PA007  missing-stop-condition   warning   constraints   no length bound, no stop rule
+    PA015  no-constraints           warning   constraints   no must / never / at most anywhere
+
+  Run 'prompt-atlas explain PA006' for the rationale, the fix and an example.
+```
+
+`explain` takes a code or a rule name and prints the rationale, the fix, an
+example that fires and one that does not - in the terminal or as Markdown
+(`--format md`) or JSON (`--format json`):
+
+```console
+$ python -m prompt_atlas explain PA006 --no-color
+prompt-atlas explain
+
+  PA006  contradictory-directive  error  constraints
+  'be concise' + 'explain in detail' in one prompt
+
+  Why
+    A contradiction is resolved per call, so behaviour becomes non-deterministic. A
+    polarity flip is worse: the same action is both required and forbidden.
+
+  Fix
+    Pick one directive, or scope each to a different section.
+
+  Fires on
+    Be concise. Also explain every detail in depth.
+
+  Stays quiet on
+    Be concise: answer in at most 120 words.
+```
+
+![prompt-atlas explain output](docs/explain-screenshot.png)
+
+The examples are not prose someone typed once: `tests/test_catalog.py` lints
+every `bad` example and asserts the rule fires with the documented severity and
+axis, then lints the `good` example and asserts the rule stays quiet. Nineteen
+of the twenty rules have a snippet pair; PA009 (length) is the exception because
+its trigger is a token count above 1,800, so its example is a rule of thumb and
+`explain` labels it that way instead of pretending it is a lintable snippet.
 
 ### Library
 
@@ -268,7 +341,7 @@ flowchart TD
     D --> G{renderers}
     E --> G
     F --> G
-    G --> H[lint card / score card<br/>ANSI terminal]
+    G --> H[lint card / score card<br/>rules / explain<br/>ANSI terminal]
     G --> I[Markdown<br/>PR comment]
     G --> J[JSON<br/>CI policy]
     G --> K[HTML report<br/>inline CSS + SVG]
@@ -298,6 +371,15 @@ same action objects move between required and forbidden. A flip forces the
 prompt. Large sections fall back from `difflib` to a linear prefix/suffix diff so
 a 500-line rewrite stays fast.
 
+**Rule catalogue.** `catalog.py` holds the documentation - what each rule
+catches, why it exists, how to fix it and a before/after example - for the same
+20 codes `rules.py` implements. `rules`, `explain` and the report's rule
+reference all read it. It is deliberately not a second source of truth: a test
+lints every `bad` example and fails unless the rule fires with the documented
+severity and axis, then lints the `good` example and fails if the rule still
+fires. Adding a rule without documenting it, or changing a rule so its
+documented example no longer triggers it, breaks the build.
+
 ## Design decisions
 
 **1. Pure stdlib, zero runtime dependencies.** The obvious alternative is to pull
@@ -323,6 +405,15 @@ codebase) and `--min-score` adds a second, orthogonal gate. The exit-code
 contract (0 clean, 1 gate failed, 2 usage error) is documented and covered by
 tests, so a CI script can distinguish "the prompt is bad" from "you typed the
 command wrong".
+
+**4. A report that needs no scripting.** The HTML report is the one artefact a
+reviewer opens outside a terminal, and a report that phones a CDN for a chart
+library is both a privacy leak and a file that breaks the day the CDN changes.
+So the gauge, the histogram and the rule chart are inline SVG computed from the
+lint results, the collapsible panels are native `<details>`, and nothing touches
+the network. The cost is that the report cannot sort or filter interactively -
+it is a snapshot, not a dashboard, and the JSON output is there for anyone who
+needs to slice the data themselves.
 
 ## Performance
 
@@ -384,7 +475,9 @@ not to the corpus size.
 | PA020 | `conflicting-formats` | info | structure | two output formats named in the same contract |
 
 Rule codes are stable and are never renumbered - people write CI policies and
-suppression lists against them.
+suppression lists against them. `prompt-atlas rules` prints this table from
+the catalogue; `prompt-atlas explain PA006` adds the rationale, the fix and a
+verified before/after example for one code.
 
 ## Comparison
 
@@ -429,19 +522,22 @@ Next up:
 
 ## Tests and coverage
 
-`pytest -q` runs 124 tests in about 1.5 s, offline, with no sleeps. Line
-coverage of `src/prompt_atlas/` is 94%, measured with `coverage run -m pytest`:
+`pytest -q` runs 148 tests in about 1 s, offline, with no sleeps. Line coverage
+of `src/prompt_atlas/` is 95%, measured with `coverage run -m pytest`:
 
 ```console
 $ python -m coverage run -m pytest -q && python -m coverage report --include="src/prompt_atlas/*"
-124 passed in 1.49s
-TOTAL   1519   91   94%
+148 passed in 0.79s
+TOTAL                              1784     97    95%
 ```
 
-The suite covers every documented flag, every rule (a test that triggers it and
-a test that keeps it quiet), malformed frontmatter, empty and whitespace-only
-files, CRLF, a BOM, CJK plus emoji, a 4,000-line smoke test, and the exit-code
-contract.
+The suite covers every documented flag and subcommand, every rule (a test that
+triggers it and a test that keeps it quiet), the rule catalogue (each `bad`
+example must fire with the documented severity and axis, each `good` example
+must stay quiet), the HTML report structure (self-contained, escaped, no
+scripting, worst prompt open, duplicate names labelled), malformed frontmatter,
+empty and whitespace-only files, CRLF, a BOM, CJK plus emoji, a 4,000-line
+smoke test, and the exit-code contract.
 
 ## Contributing
 

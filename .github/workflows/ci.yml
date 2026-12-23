@@ -19,6 +19,14 @@ jobs:
       - run: python -m prompt_atlas --help
       - name: Lint the bundled examples (expected to find issues, exit 1)
         run: python -m prompt_atlas lint examples --no-color --json > /tmp/lint.json || true
+      - name: Summary table mode
+        run: python -m prompt_atlas lint examples --summary --no-color || true
+      - name: Rule catalogue and explain
+        run: |
+          python -m prompt_atlas rules --no-color > /dev/null
+          python -m prompt_atlas rules --axis constraints --format json > /dev/null
+          python -m prompt_atlas explain PA006 --no-color > /dev/null
+          python -m prompt_atlas explain vague-quantifier --format md > /dev/null
       - name: Assert the JSON report is valid
         run: python -c "import json; d=json.load(open('/tmp/lint.json')); assert len(d['prompts']) == 6, d.keys()"
       - name: Quality gate on the good example

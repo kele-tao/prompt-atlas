@@ -7,7 +7,7 @@ ones are never renamed.
 ```json
 {
   "tool": "prompt-atlas",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "prompts": [
     {
       "path": "examples/support-agent-v1.md",
@@ -71,7 +71,7 @@ ones are never renamed.
 ```json
 {
   "tool": "prompt-atlas",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "diff": {
     "old": "examples/before.md",
     "new": "examples/after.md",
@@ -99,6 +99,41 @@ ones are never renamed.
   }
 }
 ```
+
+## Rule catalogue JSON
+
+`prompt-atlas rules --format json` emits the catalogue, and
+`prompt-atlas explain <code> --format json` wraps exactly one of these objects
+under `"rule"` instead of a `"rules"` array. The test suite lints every `bad`
+example and confirms the rule fires with the stated severity and axis, then
+lints the `good` example and confirms the rule stays quiet.
+
+```json
+{
+  "tool": "prompt-atlas",
+  "version": "1.1.0",
+  "rules": [
+    {
+      "code": "PA006",
+      "name": "contradictory-directive",
+      "axis": "constraints",
+      "severity": "error",
+      "catches": "'be concise' + 'explain in detail' in one prompt",
+      "why": "A contradiction is resolved per call, so behaviour becomes non-deterministic.",
+      "fix": "Pick one directive, or scope each to a different section.",
+      "bad": "Be concise. Also explain every detail in depth.",
+      "good": "Be concise: answer in at most 120 words.",
+      "example_kind": "snippet"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `severity` | Severity of the first finding the rule emits (the common case) |
+| `example_kind` | `snippet` when `bad`/`good` are lintable text, `prose` for the length rule |
+| `catches` | One line, the same text `prompt-atlas rules` prints |
 
 ## CI recipe
 

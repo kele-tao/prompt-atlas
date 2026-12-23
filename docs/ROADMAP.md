@@ -1,6 +1,26 @@
 # Roadmap
 
-What shipped in v1.0, what was deliberately cut, and what comes next.
+What shipped, what was deliberately cut, and what comes next.
+
+## Shipped in v1.1
+
+- `prompt-atlas rules` lists all 20 rules with the axis, severity and one-line
+  description, filterable by `--axis` and `--severity`, with `--format md|json`.
+- `prompt-atlas explain <code|name>` shows the rationale, the fix and a
+  lintable before/after example. The 19 snippet examples are asserted by the
+  test suite: the `bad` text must fire the rule with the documented severity
+  and axis, the `good` text must leave it quiet.
+- The HTML report was rebuilt around the same data: mean-score ring gauge,
+  score distribution histogram, most-frequent-rules chart, collapsible
+  per-prompt panels (axis bars plus that prompt's findings), and a rule
+  reference. Still one file, still no JavaScript - `<details>`, anchors and
+  CSS only.
+- `lint --summary` prints one row per prompt (score, grade, error / warning /
+  info counts); directory runs end with that table. Two prompts sharing a
+  frontmatter `name` are disambiguated by file name so a v1/v2 pair stays
+  distinguishable.
+- `diff --max-changes` (default 12) keeps the terminal card readable on a
+  large rewrite instead of printing every changed line.
 
 ## Shipped in v1.0
 

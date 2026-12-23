@@ -1,4 +1,4 @@
-"""Terminal rendering: lint cards, score cards and diff reviews.
+"""Terminal rendering: lint cards, score cards, diff reviews and rule docs.
 
 Everything returns a plain string so tests can assert on it with colour
 disabled.  Layout is fixed-width and deterministic: no locale, no clock, no
@@ -7,8 +7,13 @@ terminal-width probing.
 
 from __future__ import annotations
 
+import textwrap
+from collections.abc import Sequence
+
+from .catalog import RuleDoc
 from .differ import DiffResult
 from .model import AXES, LintResult
+from .reporters import summary_labels
 from .theme import Theme, colored_score, severity_tag
 
 BAR_WIDTH = 24
@@ -187,6 +192,119 @@ def render_diff(result: DiffResult, theme: Theme, limit: int = 30) -> str:
             where = theme.grey(f"[{change.section[:28]}]")
             lines.append(f"    {marker} {where} {change.text[:96]}")
         if len(result.changes) > limit:
-            lines.append(theme.grey(f"    ... {len(result.changes) - limit} more changes"))
+            lines.append(
+                theme.grey(
+                    f"    ... {len(result.changes) - limit} more changes (raise --max-changes)"
+                )
+            )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def truncate(text: str, width: int) -> str:
+    """Cut `text` to `width` characters, marking the cut with '...'."""
+    if width <= 3 or len(text) <= width:
+        return text[:width]
+    return text[: width - 3].rstrip() + "..."
+
+
+def _painted(theme: Theme, text: str, severity: str) -> str:
+    """Colour `text` by severity, keeping the padding inside the colour run."""
+    if severity == "error":
+        return theme.red(text)
+    if severity == "warning":
+        return theme.yellow(text)
+    return theme.grey(text)
+
+
+def _score_cell(theme: Theme, total: float, width: int = 5) -> str:
+    """A right-aligned score cell that stays aligned when colour is on."""
+    plain = f"{total:{width}.1f}"
+    if total >= 85:
+        return theme.green(plain)
+    if total >= 70:
+        return theme.yellow(plain)
+    return theme.red(plain)
+
+
+def render_summary_table(
+    results: Sequence[LintResult], theme: Theme, labels: Sequence[str] | None = None
+) -> list[str]:
+    """One line per prompt, worst score first: the table part of a directory run."""
+    names = list(labels) if labels is not None else summary_labels(results)
+    rows = sorted(
+        zip(results, names, strict=True), key=lambda pair: (pair[0].score.total, pair[1])
+    )
+    name_width = min(40, max([len("PROMPT")] + [len(name) for _, name in rows]))
+    out = [
+        f"    {'PROMPT':<{name_width}}  {'SCORE':>5}  {'GRADE':<5}  {'ERR':>3}  {'WARN':>4}  {'INFO':>4}",
+    ]
+    for result, name in rows:
+        out.append(
+            f"    {truncate(name, name_width):<{name_width}}  "
+            f"{_score_cell(theme, result.score.total)}  "
+            f"{result.score.grade:<5}  "
+            f"{_painted(theme, f'{len(result.errors):>3}', 'error')}  "
+            f"{_painted(theme, f'{len(result.warnings):>4}', 'warning')}  "
+            f"{_painted(theme, f'{len(result.infos):>4}', 'info')}"
+        )
+    return out
+
+
+def _wrapped(text: str, width: int, indent: str) -> list[str]:
+    lines: list[str] = []
+    for paragraph in text.splitlines() or [""]:
+        if len(paragraph) <= width:
+            lines.append(indent + paragraph)
+            continue
+        lines.extend(indent + part for part in textwrap.wrap(paragraph, width=width))
+    return lines
+
+
+def render_rules_table(docs: Sequence[RuleDoc], theme: Theme) -> str:
+    """The rule catalogue as an aligned table, used by `prompt-atlas rules`."""
+    name_width = max(len("RULE"), max(len(doc.name) for doc in docs))
+    lines = [
+        theme.heading("prompt-atlas rules")
+        + theme.grey(f"  {plural(len(docs), 'rule')}"),
+        "",
+        f"    {'CODE':<5}  {'RULE':<{name_width}}  {'SEVERITY':<8}  {'AXIS':<12}  CATCHES",
+    ]
+    for doc in docs:
+        lines.append(
+            f"    {theme.cyan(doc.code)}  {doc.name:<{name_width}}  "
+            f"{_painted(theme, f'{doc.severity:<8}', doc.severity)}  "
+            f"{doc.axis:<12}  {doc.catches}"
+        )
+    lines.append("")
+    lines.append(
+        theme.grey("  Run 'prompt-atlas explain PA006' for the rationale, the fix and an example.")
+    )
+    return "\n".join(lines)
+
+
+def render_rule_detail(doc: RuleDoc, theme: Theme) -> str:
+    """One rule in full: severity, axis, rationale, fix and the before/after example."""
+    label_bad = "Fires on" if doc.example_kind == "snippet" else "Fires on (rule of thumb)"
+    label_good = "Stays quiet on" if doc.example_kind == "snippet" else "Stays quiet on"
+    lines = [
+        theme.heading("prompt-atlas explain"),
+        "",
+        f"  {theme.cyan(doc.code)}  {theme.bold(doc.name)}  "
+        f"{_painted(theme, doc.severity, doc.severity)}  {theme.grey(doc.axis)}",
+        f"  {doc.catches}",
+        "",
+        "  " + theme.heading("Why"),
+    ]
+    lines.extend(_wrapped(doc.why, 86, "    "))
+    lines.append("")
+    lines.append("  " + theme.heading("Fix"))
+    lines.extend(_wrapped(doc.fix, 86, "    "))
+    lines.append("")
+    lines.append("  " + theme.red(label_bad))
+    lines.extend(_wrapped(doc.bad, 86, "    "))
+    lines.append("")
+    lines.append("  " + theme.green(label_good))
+    lines.extend(_wrapped(doc.good, 86, "    "))
     lines.append("")
     return "\n".join(lines)

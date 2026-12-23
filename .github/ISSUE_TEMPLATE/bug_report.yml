@@ -13,7 +13,7 @@ body:
     attributes:
       label: prompt-atlas version
       description: Output of `prompt-atlas --version`
-      placeholder: prompt-atlas 1.0.0
+      placeholder: prompt-atlas 1.1.0
     validations:
       required: true
   - type: dropdown
@@ -25,6 +25,8 @@ body:
         - score
         - diff
         - report
+        - rules
+        - explain
         - library API
     validations:
       required: true

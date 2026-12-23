@@ -5,8 +5,13 @@ from __future__ import annotations
 import json
 
 from prompt_atlas import lint_text, render_html, render_json, render_markdown
-from prompt_atlas.htmlreport import score_color, sparkline
-from prompt_atlas.reporters import summary_row
+from prompt_atlas.htmlreport import (
+    rule_breakdown,
+    score_color,
+    score_histogram,
+    score_ring,
+)
+from prompt_atlas.reporters import summary_labels, summary_row
 
 
 def two_results():
@@ -63,11 +68,58 @@ def test_html_report_handles_empty_input():
     assert "Mean score" in body
 
 
-def test_sparkline_returns_svg():
-    svg = sparkline([10, 50, 90])
+def test_score_ring_is_an_svg_gauge():
+    ring = score_ring(81.2, "B+")
+    assert ring.startswith("<svg")
+    assert ring.count("<circle") == 2
+    assert "81.2" in ring
+    assert "B+" in ring
+    # A full ring must be fully filled, an empty one must have no arc at all.
+    assert score_ring(100.0, "A+").count("stroke-dasharray=\"0.0") == 0
+    assert "stroke-dasharray=\"0.0 " in score_ring(0.0, "F")
+
+
+def test_score_histogram_buckets_the_scores():
+    svg = score_histogram([95.0, 91.0, 72.0, 55.0])
     assert svg.startswith("<svg")
-    assert svg.count("polyline") == 1
-    assert sparkline([]) == ""
+    assert svg.count("<rect") == 3  # the 60s and 80s buckets are empty, so no bar
+    assert ">2<" in svg  # two prompts in 90+
+    assert score_histogram([]) == ""
+
+
+def test_rule_breakdown_counts_and_sorts():
+    html = rule_breakdown(two_results())
+    assert 'class="rb"' in html
+    assert html.count('class="rb"') <= 8
+    assert "No findings" in rule_breakdown([])
+
+
+def test_html_report_is_interactive_without_javascript():
+    body = render_html(two_results())
+    assert "<details" in body
+    assert "id=\"prompt-0\"" in body and "id=\"prompt-1\"" in body
+    assert "Per-prompt detail" in body
+    assert "Score distribution" in body
+    assert "Most frequent rules" in body
+    assert "Rule reference" in body
+    assert "stroke-dasharray" in body
+
+
+def test_html_report_opens_the_worst_prompt_by_default():
+    body = render_html(two_results())
+    assert '<details class="panel" id="prompt-0" open>' in body
+    assert '<details class="panel" id="prompt-1">' in body
+    assert body.count(" open>") == 1
+
+
+def test_html_report_labels_duplicate_prompt_names():
+    results = [
+        lint_text("---\nname: triage\n---\nSummarise the ticket.", "v1.md"),
+        lint_text("---\nname: triage\n---\nSummarise the ticket, briefly.", "v2.md"),
+    ]
+    assert summary_labels(results) == ["triage (v1.md)", "triage (v2.md)"]
+    body = render_html(results)
+    assert "triage (v1.md)" in body and "triage (v2.md)" in body
 
 
 def test_score_color_bands():

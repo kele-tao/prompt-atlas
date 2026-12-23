@@ -2,15 +2,15 @@
 
 [English](README.md) | **简体中文**
 
-像对待源代码一样对 LLM 提示词做静态检查、打分和 diff —— 一条命令、20 条规则、
-一个确定性的 0-100 分，以及一个能告诉你某次提示词编辑是否真的构成行为变更的
-diff。
+像对待源代码一样对 LLM 提示词做静态检查、打分和 diff：20 条规则且每条都能
+`explain`，一个确定性的 0-100 分，以及一个能告诉你某次提示词编辑是否真的构成
+行为变更的 diff。
 
 ![ci](https://github.com/kele-tao/prompt-atlas/actions/workflows/ci.yml/badge.svg)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
-![tests](https://img.shields.io/badge/tests-124%20passing-brightgreen)
-![coverage](https://img.shields.io/badge/line%20coverage-94%25-brightgreen)
+![tests](https://img.shields.io/badge/tests-148%20passing-brightgreen)
+![coverage](https://img.shields.io/badge/line%20coverage-95%25-brightgreen)
 ![deps](https://img.shields.io/badge/runtime%20deps-0-success)
 
 ![prompt-atlas 的 lint 输出](docs/screenshot.png)
@@ -39,14 +39,22 @@ diff。
   `{{placeholder}}` 语法、过长的提示词、未声明与未使用的变量、PII 与凭据形态、
   全大写喊话、指令数量、缺少约束、缺少失败模式、术语漂移、列表墙（bullet wall）、
   未描述的输入以及互相冲突的输出格式。每一条检查结果都有行号、严重级别和具体的
-  修复建议。
+  修复建议。`--summary` 会为每条提示词只打印一行表格，而不是一整张卡片 —— 200
+  条提示词的目录正需要这个。
 - **`score`** —— 一个确定性的 0-100 分，覆盖清晰度、精确性、结构、约束、示例和
   健壮性六个维度，给出字母等级，以及影响最大的三处修复和每处各值多少分。
 - **`diff`** —— 按章节的行级 diff 加上约束追踪。它把改动归类为 `tightening`、
   `loosening`、`mixed` 或 `neutral`，把极性翻转（「do X」变成「never X」）标记为
   高风险，并报告 token 与分数的变化量。
-- **`report`** —— 同样的数据可以输出成自包含 HTML（内联 CSS、内联 SVG，无
-  JavaScript、无 CDN）、用于 PR 评论的 Markdown，或给 CI 用的 JSON。
+- **`rules`** —— 规则目录表格：规则码、名称、严重级别、维度以及每条规则能抓到
+  什么，可用 `--axis` 与 `--severity` 过滤，支持文本、Markdown 或 JSON。
+- **`explain`** —— 把一条规则讲全：为什么存在、怎么修，以及一个会触发它的示例和
+  一个不会触发它的示例。每个示例的「触发 / 不触发」两侧都由测试套件断言，所以
+  文档不会和规则脱节。
+- **`report`** —— 同样的数据输出成一个自包含 HTML 文件（内联 CSS、内联 SVG，无
+  JavaScript、无 CDN）：平均分环形仪表、分数分布直方图、最常命中的规则、分数表、
+  可折叠的逐条提示词面板（维度条加该提示词的检查结果），以及规则速查表。另外
+  还有用于 PR 评论的 Markdown，和给 CI 用的 JSON。
 - **Frontmatter** —— 一个零依赖的 YAML-lite 解析器，支持 `name`、`version`、
   `model`、`vars` 和 `tags`，并做「声明 vs 使用」的变量校验。
 - **库 API** —— `from prompt_atlas import lint_file, diff_files, render_html`，
@@ -77,7 +85,7 @@ pip install -e ".[dev]"
 
 ```console
 $ python -m prompt_atlas lint examples/support-agent-v1.md --no-color
-﻿prompt-atlas
+prompt-atlas
   support-agent  v1 | 246 tokens | 4 sections | gpt-4o
 
   Findings  (2 errors, 6 warnings, 3 infos)
@@ -135,7 +143,7 @@ CI 检查。
 
 ```console
 $ python -m prompt_atlas score examples/before.md --no-color
-﻿prompt-atlas
+prompt-atlas
   triage-prompt  v1 | 94 tokens | 1 section
 
 
@@ -194,17 +202,75 @@ prompt-atlas diff
 ![prompt-atlas 的 diff 输出](docs/diff-screenshot.png)
 
 上面那条命令的真实输出，其中包含两处真实的极性翻转：一条退款许可变成了退款禁令，
-一条「使用内部管理工具」的指令变成了「绝不向客户提供管理 URL」。
+一条「使用内部管理工具」的指令变成了「绝不向客户提供管理 URL」。卡片默认最多打印
+12 条行级变更，并在末尾给出没打印出来的条数（`--max-changes` 可调），所以一次
+500 行的重写不会把结论埋掉。
 
 ### 4. HTML 报告
 
 ```bash
 python -m prompt_atlas report examples --out report.html
-# wrote docs/report.html (26980 bytes) from 6 prompts, mean score 81.2
+# wrote report.html (58221 bytes) from 6 prompts, mean score 81.2
 ```
 
-报告只有一个文件：内联 CSS、内联 SVG 迷你图（sparkline），没有 JavaScript，没有
-网络请求。它离线渲染，可以安全地附到 PR 里。
+报告只有一个文件：内联 CSS、内联 SVG，没有 JavaScript，没有网络请求。它离线渲染，
+可以安全地附到 PR 里。下面是用 `report examples` 生成的报告顶部：
+
+![prompt-atlas HTML 报告](docs/report-screenshot.png)
+
+报告里从上到下依次是：带字母等级的平均分环形仪表；本次最好和最差的提示词；干净
+提示词的数量；分数分布直方图；整个语料里最常命中的规则；分数表；每条提示词一个
+可折叠面板（维度条加上该提示词的检查结果，最差的那条默认展开）；规则速查表；以及
+平铺的检查结果表。折叠面板是原生 `<details>` 元素，分数表直接链到对应面板，所以在
+禁用脚本的情况下整个报告依然可用 —— 这也正是它能安全放进 PR 评论或 issue 附件的
+原因。
+
+### 5. 浏览并解释规则
+
+```console
+$ python -m prompt_atlas rules --axis constraints --no-color
+prompt-atlas rules  3 rules
+
+    CODE   RULE                     SEVERITY  AXIS          CATCHES
+    PA006  contradictory-directive  error     constraints   'be concise' + 'explain in detail' in one prompt
+    PA007  missing-stop-condition   warning   constraints   no length bound, no stop rule
+    PA015  no-constraints           warning   constraints   no must / never / at most anywhere
+
+  Run 'prompt-atlas explain PA006' for the rationale, the fix and an example.
+```
+
+`explain` 接受规则码或规则名，打印理由、修法和示例 —— 一个会触发该规则的示例和
+一个不会触发它的示例。可以输出到终端，也可以用 Markdown（`--format md`）或 JSON
+（`--format json`）：
+
+```console
+$ python -m prompt_atlas explain PA006 --no-color
+prompt-atlas explain
+
+  PA006  contradictory-directive  error  constraints
+  'be concise' + 'explain in detail' in one prompt
+
+  Why
+    A contradiction is resolved per call, so behaviour becomes non-deterministic. A
+    polarity flip is worse: the same action is both required and forbidden.
+
+  Fix
+    Pick one directive, or scope each to a different section.
+
+  Fires on
+    Be concise. Also explain every detail in depth.
+
+  Stays quiet on
+    Be concise: answer in at most 120 words.
+```
+
+![prompt-atlas explain 输出](docs/explain-screenshot.png)
+
+这些示例不是谁随手写死的散文：`tests/test_catalog.py` 会检查每个 `bad` 示例，断言
+规则确实按文档记录的严重级别和维度触发；再检查 `good` 示例，断言规则保持安静。
+20 条规则里有 19 条带可检查的示例片段；PA009（长度）是例外，因为它的触发条件是
+token 数超过 1,800，所以它的示例只是一条经验判断，`explain` 会照实把它标成
+rule of thumb，而不会假装它是一段能被检查的片段。
 
 ### 库 API
 
@@ -257,7 +323,7 @@ flowchart TD
     D --> G{渲染器}
     E --> G
     F --> G
-    G --> H[lint 卡片 / 评分卡<br/>ANSI 终端]
+    G --> H[lint 卡片 / 评分卡<br/>rules / explain<br/>ANSI 终端]
     G --> I[Markdown<br/>PR 评论]
     G --> J[JSON<br/>CI 策略]
     G --> K[HTML 报告<br/>内联 CSS + SVG]
@@ -282,6 +348,13 @@ flowchart TD
 `mixed` / `high` 的结论，因为它会让任何建立在旧提示词之上的评测失效。大章节会从
 `difflib` 退化为线性的前后缀 diff，因此 500 行的重写也能保持快速。
 
+**规则目录。** `catalog.py` 保存文档 —— 每条规则抓什么、为什么存在、怎么修，以及
+一个前后示例 —— 对应 `rules.py` 实现的同一批 20 个规则码。`rules`、`explain` 和
+报告里的规则速查表都读它。它刻意不做第二个事实来源：测试会检查每个 `bad` 示例，
+除非规则按文档记录的严重级别和维度触发，否则就失败；再检查 `good` 示例，如果规则
+仍被触发同样失败。新增一条规则却不写文档，或者改了规则让文档里的示例不再触发它，
+构建就会挂掉。
+
 ## 设计取舍
 
 **1. 纯标准库，零运行时依赖。** 显而易见的替代方案是为 frontmatter 引入 PyYAML，
@@ -302,6 +375,12 @@ flowchart TD
 `info`，已有代码库用 `error`），`--min-score` 再加上第二道正交门禁。退出码契约
 （0 表示干净，1 表示门禁失败，2 表示用法错误）有文档、也有测试覆盖，所以 CI 脚本
 能区分「提示词有问题」和「命令敲错了」。
+
+**4. 一个不需要脚本的报告。** HTML 报告是评审者在终端之外唯一会打开的产物，而一个
+要去 CDN 拉图表库的报告既是隐私泄漏，也是哪天 CDN 变了就坏掉的文件。所以仪表、
+直方图和规则图都是根据检查结果算出来的内联 SVG，折叠面板是原生 `<details>`，全程
+不碰网络。代价是报告不能交互式排序或筛选 —— 它是一张快照，不是看板；需要自己切
+数据的人可以用 JSON 输出。
 
 ## 性能
 
@@ -359,6 +438,8 @@ flowchart TD
 | PA020 | `conflicting-formats` | info | 结构 | 同一个输出契约里点名了两种输出格式 |
 
 规则码是稳定的，永不重新编号 —— 人们会针对它们编写 CI 策略和抑制列表。
+`prompt-atlas rules` 直接从规则目录打印上面这张表；`prompt-atlas explain PA006`
+则补充某个规则码的理由、修法，以及一个经过验证的前后示例。
 
 ## 对比
 
@@ -401,18 +482,21 @@ flowchart TD
 
 ## 测试与覆盖率
 
-`pytest -q` 在约 1.5 s 内跑完 124 个测试，离线、没有 sleep。`src/prompt_atlas/`
-的行覆盖率是 94%，用 `coverage run -m pytest` 测得：
+`pytest -q` 在约 1 s 内跑完 148 个测试，离线、没有 sleep。`src/prompt_atlas/` 的
+行覆盖率是 95%，用 `coverage run -m pytest` 测得：
 
 ```console
 $ python -m coverage run -m pytest -q && python -m coverage report --include="src/prompt_atlas/*"
-124 passed in 1.49s
-TOTAL   1519   91   94%
+148 passed in 0.79s
+TOTAL                              1784     97    95%
 ```
 
-测试套件覆盖了每一个写入文档的 flag、每一条规则（一个触发它的测试和一个证明它在
-合理文本上保持安静的测试）、畸形的 frontmatter、空文件与只有空白字符的文件、CRLF、
-BOM、CJK 加 emoji、一个 4,000 行的冒烟测试，以及退出码契约。
+测试套件覆盖了每一个写入文档的 flag 和子命令、每一条规则（一个触发它的测试和一个
+证明它在合理文本上保持安静的测试）、规则目录（每个 `bad` 示例都必须按记录的严重
+级别和维度触发，每个 `good` 示例都必须保持安静）、HTML 报告结构（自包含、转义、
+无脚本、最差提示词默认展开、重名提示词用文件名区分）、畸形的 frontmatter、空文件
+与只有空白字符的文件、CRLF、BOM、CJK 加 emoji、一个 4,000 行的冒烟测试，以及
+退出码契约。
 
 ## 参与贡献
 

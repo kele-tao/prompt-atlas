@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "prompt-atlas"
-version = "1.0.0"
+version = "1.1.0"
 description = "Lint, score and diff LLM prompts like source code: 20 static rules, a 0-100 quality score, section-aware diffs and self-contained HTML reports. Pure Python, zero deps."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -16,11 +16,27 @@ from collections.abc import Sequence
 
 from . import __version__
 from .api_impl import diff_files, lint_document
+from .catalog import RULE_DOCS, lookup_rule
 from .document import discover_prompts, load_document
 from .htmlreport import render_html_report
-from .model import SEVERITY_RANK, PromptAtlasError
-from .render import render_diff, render_lint, render_score
-from .reporters import diff_to_json, results_to_json, results_to_markdown
+from .model import AXES, SEVERITY_RANK, PromptAtlasError
+from .render import (
+    plural,
+    render_diff,
+    render_lint,
+    render_rule_detail,
+    render_rules_table,
+    render_score,
+    render_summary_table,
+)
+from .reporters import (
+    diff_to_json,
+    results_to_json,
+    results_to_markdown,
+    rule_to_json,
+    rules_to_json,
+    rules_to_markdown,
+)
 from .scorer import potential_gain
 from .theme import Theme, resolve_theme
 
@@ -45,6 +61,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="fail when the score is below this value")
     lint.add_argument("--json", action="store_true", help="emit JSON instead of a card")
     lint.add_argument("--max-findings", type=int, default=40, help="findings to print per prompt")
+    lint.add_argument("--summary", action="store_true",
+                      help="print only the one-line-per-prompt summary table")
     lint.add_argument("--no-color", action="store_true", help="disable ANSI colour")
 
     score = sub.add_parser("score", help="score one prompt and show the highest-impact fixes")
@@ -58,6 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument("new", help="candidate prompt")
     diff.add_argument("--json", action="store_true", help="emit JSON")
     diff.add_argument("--format", choices=["md", "json", "text"], default="text")
+    diff.add_argument("--max-changes", type=int, default=12,
+                      help="line changes to print in text mode (default: 12)")
     diff.add_argument("--no-color", action="store_true", help="disable ANSI colour")
 
     report = sub.add_parser("report", help="render a report for a directory of prompts")
@@ -66,6 +86,18 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--format", choices=["md", "json", "html"], default="html")
     report.add_argument("--title", default="prompt-atlas report", help="HTML report title")
     report.add_argument("--min-score", type=float, default=None, help="fail below this mean score")
+
+    rules = sub.add_parser("rules", help="list the 20 rules with what each one catches")
+    rules.add_argument("--axis", choices=list(AXES), default=None, help="only rules on one axis")
+    rules.add_argument("--severity", choices=["error", "warning", "info"], default=None,
+                       help="only rules of one severity")
+    rules.add_argument("--format", choices=["text", "md", "json"], default="text")
+    rules.add_argument("--no-color", action="store_true", help="disable ANSI colour")
+
+    explain = sub.add_parser("explain", help="explain one rule: why it exists, the fix, an example")
+    explain.add_argument("rule", help="rule code (PA006) or name (contradictory-directive)")
+    explain.add_argument("--format", choices=["text", "md", "json"], default="text")
+    explain.add_argument("--no-color", action="store_true", help="disable ANSI colour")
     return parser
 
 
@@ -98,18 +130,23 @@ def _cmd_lint(args: argparse.Namespace) -> int:
     if args.json:
         print(results_to_json(results, __version__))
     else:
-        for index, result in enumerate(results):
-            if index:
-                print("")
-            print(render_lint(result, theme, max_findings=args.max_findings))
-        if len(results) > 1:
+        if not args.summary:
+            for index, result in enumerate(results):
+                if index:
+                    print("")
+                print(render_lint(result, theme, max_findings=args.max_findings))
+        if len(results) > 1 or args.summary:
             mean = sum(r.score.total for r in results) / len(results)
             worst = min(results, key=lambda item: item.score.total)
+            if not args.summary:
+                print("")
             print(
                 theme.heading("Summary")
-                + f"  {len(results)} prompts, mean score {mean:.1f}, worst "
+                + f"  {plural(len(results), 'prompt')}, mean score {mean:.1f}, worst "
                 + f"{worst.document.meta.get('name') or worst.path} at {worst.score.total:.1f}"
             )
+            for line in render_summary_table(results, theme):
+                print(line)
     code = _exit_for_issues(results, args.fail_on)
     if args.min_score is not None:
         below = [r for r in results if r.score.total < args.min_score]
@@ -151,7 +188,7 @@ def _cmd_diff(args: argparse.Namespace) -> int:
     if args.format == "md":
         print(render_diff_markdown(result))
         return 0
-    print(render_diff(result, theme))
+    print(render_diff(result, theme, limit=args.max_changes))
     return 0
 
 
@@ -212,7 +249,50 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-COMMANDS = {"lint": _cmd_lint, "score": _cmd_score, "diff": _cmd_diff, "report": _cmd_report}
+def _selected_rules(args: argparse.Namespace):
+    """Catalogue entries after the optional --axis / --severity filters."""
+    docs = list(RULE_DOCS)
+    if getattr(args, "axis", None):
+        docs = [doc for doc in docs if doc.axis == args.axis]
+    if getattr(args, "severity", None):
+        docs = [doc for doc in docs if doc.severity == args.severity]
+    if not docs:
+        raise PromptAtlasError("no rule matches that filter; run 'prompt-atlas rules' to see all")
+    return docs
+
+
+def _cmd_rules(args: argparse.Namespace) -> int:
+    theme = _theme(args)
+    docs = _selected_rules(args)
+    if args.format == "json":
+        print(rules_to_json(docs, __version__))
+    elif args.format == "md":
+        print(rules_to_markdown(docs, __version__))
+    else:
+        print(render_rules_table(docs, theme))
+    return 0
+
+
+def _cmd_explain(args: argparse.Namespace) -> int:
+    theme = _theme(args)
+    doc = lookup_rule(args.rule)
+    if args.format == "json":
+        print(rule_to_json(doc, __version__))
+    elif args.format == "md":
+        print(rules_to_markdown([doc], __version__))
+    else:
+        print(render_rule_detail(doc, theme))
+    return 0
+
+
+COMMANDS = {
+    "lint": _cmd_lint,
+    "score": _cmd_score,
+    "diff": _cmd_diff,
+    "report": _cmd_report,
+    "rules": _cmd_rules,
+    "explain": _cmd_explain,
+}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
